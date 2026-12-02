@@ -94,16 +94,22 @@ def test_tab_sends_a_closed_full_span_mesh(hub, attr):
     assert hub.aref_spin.value() == pytest.approx(area, rel=1e-3)
 
 
-def test_liu2019_tab_sends_a_closed_full_span_mesh(hub):
+def _generate_liu2019(hub):
     import handoff
 
     tab = hub.liu2019_waverider_tab
-    tab._on_generate()
-    t0 = time.time()
-    while not handoff.has_geometry(tab) and time.time() - t0 < 300:
-        hub._app.processEvents()
-        time.sleep(0.05)
-    assert handoff.has_geometry(tab)
+    if not handoff.has_geometry(tab):
+        tab._on_generate()
+        t0 = time.time()
+        while not handoff.has_geometry(tab) and time.time() - t0 < 300:
+            hub._app.processEvents()
+            time.sleep(0.05)
+    assert handoff.has_geometry(tab), "Liu 2019: no design after generate"
+    return tab
+
+
+def test_liu2019_tab_sends_a_closed_full_span_mesh(hub):
+    tab = _generate_liu2019(hub)
     hub.send_to_aero_analysis(tab)
     assert hub.last_stl_source == "Liu 2019 Waverider"
     v, closed, volume = _mesh(hub.last_stl_file)
@@ -128,6 +134,9 @@ def test_mesh_dialog_lists_every_design_tab(hub):
     for attr in TABS:
         if not handoff.has_geometry(getattr(hub, attr)):
             _generate(hub, attr)
+    _generate_liu2019(hub)
+    if hub.waverider is None:
+        hub.generate_waverider()
     dlg = W.MeshSelectDialog(hub, hub.last_stl_file, hub.shadow_waverider_tab,
                              sources=hub._analysis_sources(),
                              last_stl_source=hub.last_stl_source)

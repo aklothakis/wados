@@ -857,8 +857,8 @@ class PlanarWaveriderTab(QWidget):
         layout.addWidget(QLabel("Width [m]:"), 1, 0)
         self.width_spin = QDoubleSpinBox()
         self.width_spin.setRange(0.05, 50.0)
-        self.width_spin.setValue(12.0)
-        self.width_spin.setSingleStep(0.5)
+        self.width_spin.setValue(0.3)
+        self.width_spin.setSingleStep(0.05)
         self.width_spin.setDecimals(3)
         layout.addWidget(self.width_spin, 1, 1)
 
