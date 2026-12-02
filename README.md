@@ -50,6 +50,7 @@ its own tab in the GUI; switch between them from the top tab bar.
 | **OC Waverider**       | Osculating-cone, Taylor–Maccoll conical-flow design point.                              |
 | **Cone-derived (SHADOW)** | Polynomial leading edge projected onto a conical shock; gradient-based optimizer.   |
 | **Planar Waverider**   | 9-parameter analytical model (Jessen et al. 2026) with closed-form aero evaluation.     |
+| **Liu 2019 Waverider** | Variable-Mach osculating flowfield (Liu et al. 2019): the design Mach number varies along the span. |
 
 ### Experimental / research
 
@@ -74,8 +75,9 @@ the understanding that defaults and outputs may change between revisions.
 ```
 
 - **Geometry generators**: `waverider_generator/` (osculating cone) and the
-  standalone modules `shadow_waverider.py` (cone-derived) and
-  `planar_waverider.py`. `geometry_export.py` turns any of them into a closed
+  standalone modules `shadow_waverider.py` (cone-derived),
+  `planar_waverider.py` and the `liu2019/` package (variable-Mach osculating
+  flowfield). `geometry_export.py` turns any of them into a closed
   triangle mesh and writes STL and STEP.
 - **Aero solver**: vendored [`pysagas/`](pysagas/), an oblique-shock + Prandtl–Meyer
   panel method.
@@ -115,6 +117,7 @@ wados/
 ├── aero_corrections.py         # Base pressure, skin friction, blunt LE
 ├── method_optimization.py      # NSGA-II for the design tabs
 ├── waverider_generator/        # Osculating-cone generator, LE blunting, tests
+├── liu2019/                    # Liu et al. 2019 variable-Mach osculating flowfield
 ├── pysagas/                    # Vendored aero solver (panel method)
 ├── surrogate_model/            # Pre-trained ensemble surrogates (.pkl)
 ├── Optimization_Guide.md
@@ -175,36 +178,42 @@ it was developed against; install from PyPI if you only need the solver.
 
 The methods implemented in WADOS draw on the following works:
 
-1. **Kontogiannis, K., Sóbester, A., & Taylor, N. (2017).** Efficient
+1. **Liu, J., Hou, Z., Chen, X., & Zhang, J. (2019).** Novel osculating
+   flowfield methodology for wide-speed-range waverider vehicles across
+   variable Mach numbers. *Acta Astronautica*, **162**, 160–167.
+   [doi:10.1016/j.actaastro.2019.06.004](https://doi.org/10.1016/j.actaastro.2019.06.004)
+   — basis of the Liu 2019 tab.
+
+2. **Kontogiannis, K., Sóbester, A., & Taylor, N. (2017).** Efficient
    parameterization of waverider geometries. *Journal of Aircraft*,
    **54**(3).
    [doi:10.2514/1.C033902](https://doi.org/10.2514/1.C033902)
    — geometry parameterisation strategies.
 
-2. **Son, J., Son, C., & Yee, K. (2022).** A novel direct optimization
+3. **Son, J., Son, C., & Yee, K. (2022).** A novel direct optimization
    framework for hypersonic waverider inverse design methods.
    *Aerospace*, **9**(7), 348.
    [doi:10.3390/aerospace9070348](https://doi.org/10.3390/aerospace9070348)
    — inverse-design optimisation approach.
 
-3. **Weaver, A. S. (2025).** *Investigating Stability of Cone-Derived
+4. **Weaver, A. S. (2025).** *Investigating Stability of Cone-Derived
    Hypersonic Waverider Vehicles via Design Space Exploration.*
    Master's Thesis, Utah State University.
    [digitalcommons.usu.edu/etd2023/485](https://digitalcommons.usu.edu/etd2023/485)
    — cone-derived waverider stability analysis (Cone-derived / SHADOW tab).
 
-4. **Mackle, K., & Jahn, I. (2024).** Efficient and flexible methodology
+5. **Mackle, K., & Jahn, I. (2024).** Efficient and flexible methodology
    for the aerodynamic shape optimisation of hypersonic vehicle concepts
    in a high-dimensional design space. *AIAA SCITECH 2024 Forum*, p. 2838.
    [doi:10.2514/6.2024-2838](https://doi.org/10.2514/6.2024-2838)
    — author of PySAGAS, the panel-method aero solver vendored here.
 
-5. **Igra, D. (2018).** Extension of the simple analytical model for
+6. **Igra, D. (2018).** Extension of the simple analytical model for
    waverider design. *Journal of Spacecraft and Rockets*, **55**(4),
    1024–1027. https://doi.org/10.2514/1.A34089
    — base-pressure correlation used by `aero_corrections.py`.
 
-6. **Igra, D. (2019).** Nonslender waverider design implementation into
+7. **Igra, D. (2019).** Nonslender waverider design implementation into
    simple analytical model for waverider design. *Journal of Spacecraft and
    Rockets*, **56**(3), 967–970. https://doi.org/10.2514/1.A34415
    — effect of turbulent friction and base pressure on L/D.

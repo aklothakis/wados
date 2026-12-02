@@ -129,6 +129,14 @@ except ImportError as e:
     print(f"Planar waverider tab not available: {e}")
     PLANAR_WAVERIDER_AVAILABLE = False
 
+# Import Liu 2019 waverider tab
+try:
+    from liu2019_waverider_tab import Liu2019WaveriderTab
+    LIU2019_WAVERIDER_AVAILABLE = True
+except ImportError as e:
+    print(f"Liu 2019 waverider tab not available: {e}")
+    LIU2019_WAVERIDER_AVAILABLE = False
+
 # Import Claude assistant tab
 try:
     from claude_assistant_tab import ClaudeAssistantTab
@@ -2590,6 +2598,13 @@ class WaveriderGUI(QMainWindow):
             self.planar_waverider_tab = PlanarWaveriderTab(parent=self)
             self._planar_tab_index = self.tab_widget.count()
             self.tab_widget.addTab(self.planar_waverider_tab, "Planar Waverider")
+
+        # ── Tab 6: Liu 2019 Variable-Mach Osculating Flowfield Waverider ──
+        self._liu2019_tab_index = -1
+        if LIU2019_WAVERIDER_AVAILABLE:
+            self.liu2019_waverider_tab = Liu2019WaveriderTab(parent=self)
+            self._liu2019_tab_index = self.tab_widget.count()
+            self.tab_widget.addTab(self.liu2019_waverider_tab, "Liu 2019 Waverider")
 
         layout.addWidget(self.tab_widget)
         return panel

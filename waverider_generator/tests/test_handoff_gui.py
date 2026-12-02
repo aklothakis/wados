@@ -94,6 +94,24 @@ def test_tab_sends_a_closed_full_span_mesh(hub, attr):
     assert hub.aref_spin.value() == pytest.approx(area, rel=1e-3)
 
 
+def test_liu2019_tab_sends_a_closed_full_span_mesh(hub):
+    import handoff
+
+    tab = hub.liu2019_waverider_tab
+    tab._on_generate()
+    t0 = time.time()
+    while not handoff.has_geometry(tab) and time.time() - t0 < 300:
+        hub._app.processEvents()
+        time.sleep(0.05)
+    assert handoff.has_geometry(tab)
+    hub.send_to_aero_analysis(tab)
+    assert hub.last_stl_source == "Liu 2019 Waverider"
+    v, closed, volume = _mesh(hub.last_stl_file)
+    assert closed and volume > 0.0
+    span = v[:, 2].max() - v[:, 2].min()
+    assert v[:, 2].min() == pytest.approx(-v[:, 2].max(), abs=1e-6 * span)
+
+
 def test_oc_tab_sends_its_design(hub):
     hub.generate_waverider()
     assert hub.waverider is not None
@@ -114,7 +132,7 @@ def test_mesh_dialog_lists_every_design_tab(hub):
                              sources=hub._analysis_sources(),
                              last_stl_source=hub.last_stl_source)
     names = {name: dlg._btn_group.button(i) for i, (name, _) in dlg._tab_sources.items()}
-    assert len(names) == len(TABS) + 1                               # + the OC tab
+    assert len(names) == len(TABS) + 2                               # + the OC and Liu 2019 tabs
     assert all(radio.isEnabled() for radio in names.values())
     names["Planar Waverider"].setChecked(True)
     dlg._on_accept()
