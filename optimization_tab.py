@@ -33,8 +33,7 @@ sys.path.insert(0, script_dir)
 
 
 # Rough seconds per design for the time estimate (mesh + PySAGAS, one core)
-METHOD_SECONDS = {"ltoc": 10, "gvwd": 1, "pswr": 2, "planar": 4, "shadow": 2,
-                  "hybrid": 3, "vmn": 3, "vmof": 4, "vmplo": 4, "mfof": 5}
+METHOD_SECONDS = {"planar": 4, "shadow": 2}
 
 
 def _corrections_text(corrections) -> str:
@@ -1552,7 +1551,7 @@ class OptimizationTab(QWidget):
         elif 'Fine' in mesh_quality:
             time_per_design *= 4
         if hasattr(self, 'method_combo') and not self.is_oc_method():
-            # direct mesh + PySAGAS; LTOCs also solves every stream surface
+            # direct mesh + PySAGAS
             case, _ = self.method_cases[self.method_combo.currentText()]
             time_per_design = METHOD_SECONDS.get(case.method, 3)
             

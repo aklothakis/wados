@@ -1,7 +1,8 @@
 """Tests for ``geometry_export``: stream geometry to a closed mesh, STL and STEP.
 
-Covers the exports added to the OC Waverider tab (STL) and the PSWR-1 tab
-(STL and STEP). The meshes must be closed two-manifolds with outward normals.
+Covers the closed meshes of the OC, planar and cone-derived waveriders and of
+a swept wedge, and their STL and STEP export. The meshes must be closed
+two-manifolds with outward normals.
 Mirroring a half model must double the volume. The binary STL must have the
 expected size. The STEP must re-import as one valid solid of the same volume;
 that test is skipped without cadquery.
@@ -32,14 +33,17 @@ def oc_waverider():
 
 
 @pytest.fixture(scope="module")
-def pswr_streams():
-    from pswr.geometry.variable_wedge import VariableWedgeWaverider, to_gui_frame
-
-    wr = VariableWedgeWaverider(M_inf=8.0, beta_knots=tuple(math.radians(b) for b in (14, 13, 12)),
-                                Lambda=math.radians(70), body_length=1.0, flat_fraction=0.3,
-                                n_span=41, n_chord=30)
-    return ([to_gui_frame(s) for s in wr.upper_surface],
-            [to_gui_frame(s) for s in wr.lower_surface_streams])
+def wedge_streams():
+    """Full-span swept wedge (GUI frame): leading edge swept 70 deg, flat upper
+    surface y = 0, straight lower streams at 12 deg; 30 points per stream."""
+    L, half_span = 1.0, math.tan(math.radians(20.0))
+    up, lo = [], []
+    for z in np.linspace(-half_span, half_span, 41):
+        x_le = abs(z) * math.tan(math.radians(70.0))
+        x = np.linspace(x_le, L, 30)
+        up.append(np.column_stack([x, np.zeros_like(x), np.full_like(x, z)]))
+        lo.append(np.column_stack([x, -(x - x_le) * math.tan(math.radians(12.0)), np.full_like(x, z)]))
+    return up, lo
 
 
 def test_resample_keeps_end_points_and_handles_degenerate_streams():
@@ -77,8 +81,8 @@ def test_oc_waverider_mesh_is_closed_and_mirrors(oc_waverider):
     assert np.max(full.vertices[:, 0]) == pytest.approx(wr.length, rel=1e-6)
 
 
-def test_pswr_mesh_is_closed_and_two_points_suffice(pswr_streams):
-    up, lo = pswr_streams
+def test_wedge_mesh_is_closed_and_two_points_suffice(wedge_streams):
+    up, lo = wedge_streams
     fine = streams_to_mesh(up, lo)
     coarse = streams_to_mesh(up, lo, n_points=2)
     closed_f, vol_f = _closed_and_volume(fine)
@@ -89,36 +93,36 @@ def test_pswr_mesh_is_closed_and_two_points_suffice(pswr_streams):
     assert coarse.n_faces < fine.n_faces / 10
 
 
-def test_binary_stl_written(tmp_path, pswr_streams):
-    mesh = streams_to_mesh(*pswr_streams)
-    path = write_stl(mesh, tmp_path / "pswr.stl")
+def test_binary_stl_written(tmp_path, wedge_streams):
+    mesh = streams_to_mesh(*wedge_streams)
+    path = write_stl(mesh, tmp_path / "wedge.stl")
     assert path.stat().st_size == 84 + 50 * mesh.n_faces
 
 
-def test_step_reimports_as_one_valid_solid(tmp_path, pswr_streams):
+def test_step_reimports_as_one_valid_solid(tmp_path, wedge_streams):
     cq = pytest.importorskip("cadquery")
     from geometry_export import write_step
 
-    mesh = streams_to_mesh(*pswr_streams, n_points=2)
+    mesh = streams_to_mesh(*wedge_streams, n_points=2)
     _, vol = _closed_and_volume(mesh)
-    path = write_step(mesh, tmp_path / "pswr.step")
+    path = write_step(mesh, tmp_path / "wedge.step")
     solids = cq.importers.importStep(str(path)).solids().vals()
     assert len(solids) == 1 and solids[0].isValid()
     assert solids[0].Volume() / 1e9 == pytest.approx(vol, rel=1e-5)     # mm^3 -> m^3
 
 
 # ---------------------------------------------------------------------------
-#  GVWD frame conversion, Liu 2019 / MFOF closed export, NumPy 2 compatibility
+#  Frame conversion, station selection, NumPy 2 compatibility
 # ---------------------------------------------------------------------------
 
-def test_gvwd_mesh_converted_to_gui_frame_keeps_outward_normals():
-    from gvwd.io.config import EngineeringFlatConfig, GVWDRunConfig, build_geometry
-    from geometry_export import span_frame_to_gui
+def test_span_frame_mesh_converted_to_gui_frame_keeps_outward_normals(caret_body):
+    from geometry_export import Mesh, span_frame_to_gui
 
-    m = build_geometry(GVWDRunConfig(geometry=EngineeringFlatConfig())).mesh
+    # the caret in the (x streamwise, y span, z up) frame, normals outward
+    m = Mesh(caret_body.vertices[:, [0, 2, 1]], caret_body.faces[:, [0, 2, 1]])
     g = span_frame_to_gui(m)
-    assert np.array_equal(g.vertices[:, 1], m.vertices[:, 2])          # y_gui = z_gvwd (up)
-    assert np.array_equal(g.vertices[:, 2], m.vertices[:, 1])          # z_gui = y_gvwd (span)
+    assert np.array_equal(g.vertices[:, 1], m.vertices[:, 2])          # y_gui = z (up)
+    assert np.array_equal(g.vertices[:, 2], m.vertices[:, 1])          # z_gui = y (span)
     _, vol_m = _closed_and_volume(m)
     closed, vol_g = _closed_and_volume(g)
     assert closed and vol_g == pytest.approx(vol_m) and vol_g > 0.0
@@ -132,40 +136,11 @@ def test_select_stations_keeps_ends():
     assert sel[0][0, 0] == 0.0 and sel[-1][0, 0] == 9.0 and len(sel) == 4
 
 
-@pytest.fixture(scope="module")
-def liu_waverider():
-    from liu2019 import PAPER_PARAMS, build_liu2019_waverider
-
-    return build_liu2019_waverider(PAPER_PARAMS, n_z=60, n_x=40)
-
-
-def test_liu2019_closed_mesh_matches_its_volume(liu_waverider):
-    from geometry_export import grid_to_streams
-
-    S = liu_waverider.surfaces
-    mesh = streams_to_mesh(grid_to_streams(S.X_upper, S.Y_upper, S.Z_upper),
-                           grid_to_streams(S.X_lower, S.Y_lower, S.Z_lower), full_span=True)
-    closed, vol = _closed_and_volume(mesh)
-    assert closed
-    # volume() also exercises the np.trapz -> np.trapezoid fix (NumPy >= 2.4).
-    assert vol == pytest.approx(liu_waverider.volume(), rel=0.02)
-
-
 def test_shadow_waverider_builds_with_current_numpy():
     from shadow_waverider import ShadowWaverider
 
     wr = ShadowWaverider(mach=6.0, shock_angle=12.0, poly_coeffs=[-1.0, 0.0, 0.5])
     assert np.isfinite(wr.planform_area) and wr.volume > 0.0
-
-
-def test_liu2019_bspline_step_has_true_size(tmp_path, liu_waverider):
-    cq = pytest.importorskip("cadquery")
-    from liu2019 import PAPER_PARAMS
-
-    path = tmp_path / "liu.step"
-    liu_waverider.export_step(str(path), scale=1000.0)
-    bb = cq.importers.importStep(str(path)).val().BoundingBox()
-    assert bb.xlen == pytest.approx(1000.0 * PAPER_PARAMS["L_w"], rel=1e-2)
 
 
 # ---------------------------------------------------------------------------
@@ -176,9 +151,7 @@ def test_stl_planform_area_counts_a_closed_surface_once(oc_waverider):
     """A_ref from an STL: the upper and lower surfaces of a closed body both
     project onto the planform, so the projection is halved; an open single
     skin is counted once."""
-    from gvwd.geometry.mesh import Mesh
-
-    from geometry_export import write_temp_stl
+    from geometry_export import Mesh, write_temp_stl
     from reference_area_calculator import (calculate_planform_area_from_waverider,
                                            calculate_reference_area_from_stl)
 

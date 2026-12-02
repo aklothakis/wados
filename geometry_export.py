@@ -1,7 +1,7 @@
 """Shared STL / STEP export for stream-based waverider geometries.
 
-GUI-agnostic helpers used by the method tabs that had no export of their own
-(OC Waverider STL, PSWR-1 STL and STEP).
+GUI-agnostic helpers used by the design tabs and the optimizers (closed
+meshes for PySAGAS, volume, planform area, STL and STEP export).
 
 Input geometry follows the OC stream convention:
 
@@ -18,18 +18,21 @@ to the full span. The mesh is closed by
 ``waverider_generator.stream_mesh.build_stream_mesh`` and zero-area triangles
 (e.g. along a shared sharp leading edge) are dropped.
 
-Writers are the GVWD ones: binary STL (``gvwd.export.stl.write_stl``) and a
-faceted STEP solid (``gvwd.export.step.write_step``, which needs cadquery).
+Writers: binary STL (``write_stl``) and a faceted STEP solid (``write_step``,
+which needs cadquery).
 """
 from __future__ import annotations
 
 import os
+import struct
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional, Sequence
+from typing import Dict, Optional, Sequence
 
 import numpy as np
 
 __all__ = [
+    "Mesh",
     "resample_stream",
     "mirror_to_full_span",
     "grid_to_streams",
@@ -48,6 +51,45 @@ __all__ = [
 
 class StepUnavailableError(ImportError):
     """STEP export needs cadquery, which is not importable here."""
+
+
+@dataclass
+class Mesh:
+    """Closed triangle mesh: ``vertices`` (N, 3) in metres, ``faces`` (M, 3)
+    vertex indices; the winding gives the outward normal (right-hand rule).
+    ``labels`` names a surface group per face; ``metadata["kind"]`` is used as
+    the STL header.
+    """
+
+    vertices: np.ndarray
+    faces: np.ndarray
+    labels: Optional[np.ndarray] = None
+    metadata: Dict = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        self.vertices = np.asarray(self.vertices, dtype=float).reshape(-1, 3)
+        self.faces = np.asarray(self.faces, dtype=int).reshape(-1, 3)
+        if self.labels is None:
+            self.labels = np.array(["unknown"] * len(self.faces), dtype=object)
+        else:
+            self.labels = np.asarray(self.labels, dtype=object)
+            if len(self.labels) != len(self.faces):
+                raise ValueError(f"labels length {len(self.labels)} != faces length {len(self.faces)}")
+
+    @property
+    def n_vertices(self) -> int:
+        return int(self.vertices.shape[0])
+
+    @property
+    def n_faces(self) -> int:
+        return int(self.faces.shape[0])
+
+    def face_normals(self) -> np.ndarray:
+        """Outward unit normal of each face."""
+        v = self.vertices[self.faces]
+        n = np.cross(v[:, 1] - v[:, 0], v[:, 2] - v[:, 0])
+        norms = np.linalg.norm(n, axis=1, keepdims=True)
+        return n / np.where(norms > 1e-30, norms, 1.0)
 
 
 def resample_stream(stream: np.ndarray, n: int) -> np.ndarray:
@@ -87,14 +129,12 @@ def select_stations(streams: Sequence[np.ndarray], n: int) -> list:
 
 
 def span_frame_to_gui(mesh):
-    """Mesh in the (x streamwise, y span, z up) frame of GVWD / PSWR-1, converted
-    to the GUI frame (x streamwise, y up, z span).
+    """Mesh in the (x streamwise, y span, z up) frame, converted to the GUI
+    frame (x streamwise, y up, z span).
 
     The axis swap is a reflection, so the triangle winding is reversed to keep
     the normals pointing outward.
     """
-    from gvwd.geometry.mesh import Mesh
-
     v = np.asarray(mesh.vertices, dtype=float)[:, [0, 2, 1]]
     f = np.asarray(mesh.faces, dtype=int)[:, [0, 2, 1]]
     meta = dict(getattr(mesh, "metadata", {}) or {})
@@ -124,7 +164,7 @@ def mirror_to_full_span(streams: Sequence[np.ndarray], span_axis: int = 2,
 def streams_to_mesh(upper_streams: Sequence[np.ndarray], lower_streams: Sequence[np.ndarray], *,
                     full_span: bool = False, n_points: Optional[int] = None,
                     span_axis: int = 2, kind: str = "waverider"):
-    """Closed triangle mesh (``gvwd.geometry.mesh.Mesh``) from upper/lower streams.
+    """Closed triangle mesh (:class:`Mesh`) from upper/lower streams.
 
     Parameters
     ----------
@@ -137,7 +177,6 @@ def streams_to_mesh(upper_streams: Sequence[np.ndarray], lower_streams: Sequence
     kind : str
         Stored in ``Mesh.metadata["kind"]``; used as the STL header.
     """
-    from gvwd.geometry.mesh import Mesh
     from waverider_generator.stream_mesh import build_stream_mesh
 
     if len(upper_streams) != len(lower_streams) or len(upper_streams) < 2:
@@ -216,9 +255,21 @@ def _weld(v: np.ndarray, f: np.ndarray, rel_tol: float = 1e-9):
 
 def write_stl(mesh, path, *, scale: float = 1.0) -> Path:
     """Binary STL; coordinates multiplied by ``scale`` (default: metres)."""
-    from gvwd.export.stl import write_stl as _write_stl
-
-    return Path(_write_stl(mesh, path, scale=scale))
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    header = f"wados {mesh.metadata.get('kind', 'mesh')} {mesh.n_faces} faces"
+    header = header.encode("ascii", errors="replace")[:80].ljust(80, b"\x00")
+    vertices = np.asarray(mesh.vertices, dtype=float) * float(scale)
+    normals = mesh.face_normals()
+    with open(path, "wb") as f:
+        f.write(header)
+        f.write(struct.pack("<I", mesh.n_faces))
+        for n, tri in zip(normals, mesh.faces):
+            f.write(struct.pack("<3f", *n))
+            for v in vertices[tri]:
+                f.write(struct.pack("<3f", *v))
+            f.write(struct.pack("<H", 0))
+    return path
 
 
 def write_temp_stl(mesh, prefix: str = "wados_") -> str:
@@ -235,12 +286,29 @@ def write_temp_stl(mesh, prefix: str = "wados_") -> str:
 
 
 def write_step(mesh, path, *, scale: float = 1000.0) -> Path:
-    """Faceted STEP solid; ``scale=1000`` writes millimetres, as the other tabs do."""
+    """Faceted STEP solid; ``scale=1000`` writes millimetres, as the other tabs do.
+
+    Each triangle becomes a planar face; the faces are sewn into a shell and
+    made a solid (a compound of faces if the shell will not close).
+    """
     try:
-        from gvwd.export.step import CadqueryUnavailableError, write_step as _write_step
-    except ImportError as e:                                  # pragma: no cover
-        raise StepUnavailableError(str(e)) from e
+        import cadquery as cq
+    except ImportError as e:
+        raise StepUnavailableError(
+            "cadquery is required for STEP export; install it with `pip install cadquery` "
+            "or use STL") from e
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    verts = np.asarray(mesh.vertices, dtype=float) * float(scale)
+    faces = []
+    for tri in mesh.faces:
+        a, b, c = (cq.Vector(*verts[i]) for i in tri)
+        wire = cq.Wire.assembleEdges([cq.Edge.makeLine(a, b), cq.Edge.makeLine(b, c),
+                                      cq.Edge.makeLine(c, a)])
+        faces.append(cq.Face.makeFromWires(wire))
     try:
-        return Path(_write_step(mesh, path, scale=scale, close_to_solid=True))
-    except CadqueryUnavailableError as e:
-        raise StepUnavailableError(str(e)) from e
+        shape = cq.Solid.makeSolid(cq.Shell.makeShell(faces))
+    except Exception:
+        shape = cq.Compound.makeCompound(faces)
+    cq.exporters.export(shape, str(path), exportType=cq.exporters.ExportTypes.STEP)
+    return path

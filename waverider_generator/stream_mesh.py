@@ -1,8 +1,8 @@
 """
 Triangulated half-model mesh from upper/lower surface streams.
 
-Shared by the stream-based generators (VMOF, Hybrid GOC) for STL and
-Cart3D TRI export.  Streams follow the OC convention: a list of (n_pts, 3)
+Used by ``geometry_export.streams_to_mesh`` for the closed meshes of the
+stream-based designs.  Streams follow the OC convention: a list of (n_pts, 3)
 arrays, one per spanwise station, index 0 on the symmetry plane (Z = 0),
 point 0 of each stream on the leading edge.
 """
@@ -105,56 +105,3 @@ def build_stream_mesh(upper_streams, lower_streams):
         triangles.append([u1, l0, l1])
 
     return vertices, np.array(triangles, dtype=int)
-
-
-def write_ascii_stl(vertices, triangles, filename, solid_name="waverider"):
-    """Write a triangle mesh as an ASCII STL file."""
-    with open(filename, 'w') as fh:
-        fh.write(f"solid {solid_name}\n")
-        for tri in triangles:
-            v0 = vertices[tri[0]]
-            v1 = vertices[tri[1]]
-            v2 = vertices[tri[2]]
-            e1 = v1 - v0
-            e2 = v2 - v0
-            normal = np.cross(e1, e2)
-            nrm = np.linalg.norm(normal)
-            if nrm > 1e-14:
-                normal /= nrm
-            else:
-                normal = np.array([0.0, 0.0, 1.0])
-            fh.write(
-                f"  facet normal "
-                f"{normal[0]:.6e} {normal[1]:.6e} {normal[2]:.6e}\n"
-            )
-            fh.write("    outer loop\n")
-            fh.write(
-                f"      vertex "
-                f"{v0[0]:.8f} {v0[1]:.8f} {v0[2]:.8f}\n"
-            )
-            fh.write(
-                f"      vertex "
-                f"{v1[0]:.8f} {v1[1]:.8f} {v1[2]:.8f}\n"
-            )
-            fh.write(
-                f"      vertex "
-                f"{v2[0]:.8f} {v2[1]:.8f} {v2[2]:.8f}\n"
-            )
-            fh.write("    endloop\n")
-            fh.write("  endfacet\n")
-        fh.write(f"endsolid {solid_name}\n")
-
-
-def write_tri(vertices, triangles, filename):
-    """Write a triangle mesh in NASA Cart3D TRI format (1-based indices)."""
-    n_v = len(vertices)
-    n_t = len(triangles)
-
-    with open(filename, 'w') as fh:
-        fh.write(f"{n_v}\n")
-        fh.write(f"{n_t}\n")
-        for v in vertices:
-            fh.write(f"{v[0]:.8f} {v[1]:.8f} {v[2]:.8f}\n")
-        for tri in triangles:
-            # TRI format: 1-based vertex indices
-            fh.write(f"{tri[0]+1} {tri[1]+1} {tri[2]+1}\n")

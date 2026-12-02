@@ -29,7 +29,7 @@ SEND_TIP = ("Load this design into the Aero Analysis tab (mesh preview, PySAGAS,
             "A_ref is set to its planform area.")
 
 # Source keys the Aero Analysis tab already used for these tabs
-_SOURCE_KEYS = {"Cone-derived Waverider": "shadow", "LTOCs Waverider": "ltoc"}
+_SOURCE_KEYS = {"Cone-derived Waverider": "shadow"}
 
 
 def has_geometry(tab) -> bool:

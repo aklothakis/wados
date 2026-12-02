@@ -22,8 +22,7 @@ drops from 7.0 (laminar friction, freestream base pressure) to 5.82
   face's PySAGAS edge state, Re*_x = rho* u_e x / mu* with x the distance
   from the nose along the flow, local Cf = 0.664/sqrt(Re*_x) (laminar) or
   0.0592/Re*_x^0.2 (turbulent), shear Cf (1/2) rho* u_e^2 along the surface
-  in the freestream direction. The relations are those of
-  ``pswr.aero.viscous``.
+  in the freestream direction.
 
 Forces and moments use PySAGAS's own conventions (its cells carry inward
 normals and a face's pressure force is n p A; moments about ``cog``), so the
@@ -50,6 +49,25 @@ FRICTION_MODELS = {
     "off": "off (inviscid)",
 }
 VACUUM_METHOD = -1                 # PySAGAS cell attribute "method" for unsolved faces
+
+
+def sutherland_viscosity(T):
+    """Sutherland viscosity of air [Pa s] at temperature ``T`` [K]."""
+    T = np.asarray(T)
+    return 1.716e-5 * (T / 273.15) ** 1.5 * (273.15 + 110.4) / (T + 110.4)
+
+
+def eckert_reference_T(T_e, M_e, T_w):
+    """Eckert reference temperature T* = T_e (0.5 + 0.039 M_e^2 + 0.5 T_w/T_e)."""
+    return T_e * (0.5 + 0.039 * np.asarray(M_e) ** 2 + 0.5 * (T_w / np.asarray(T_e)))
+
+
+def cf_laminar(Re_x):
+    return 0.664 / np.sqrt(np.asarray(Re_x))
+
+
+def cf_turbulent(Re_x):
+    return 0.0592 / np.asarray(Re_x) ** 0.2
 
 
 @dataclass
@@ -123,8 +141,6 @@ def friction_forces(n, A, c, mach_e, p_e, T_e, flow_dir, nose, *, wall_temperatu
     direction; ``nose``: the most upstream point of the body. Returns
     ``(F, Re_x)``, the (N, 3) forces and Re*_x per face.
     """
-    from pswr.aero.viscous import cf_laminar, cf_turbulent, eckert_reference_T, sutherland_viscosity
-
     n, c = np.asarray(n, float), np.asarray(c, float)
     A, M, p, T = (np.asarray(a, float) for a in (A, mach_e, p_e, T_e))
     v = np.asarray(flow_dir, float) / np.linalg.norm(flow_dir)

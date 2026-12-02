@@ -27,14 +27,6 @@ from PyQt5.QtWidgets import QApplication, QMessageBox  # noqa: E402
 TABS = {
     "shadow_waverider_tab": ("generate", {}),
     "planar_waverider_tab": ("generate_waverider", {}),
-    "hybrid_waverider_tab": ("generate_waverider", {}),
-    "vmn_waverider_tab": ("generate_waverider", {}),
-    "vmof_waverider_tab": ("generate_waverider", {}),
-    "vmplo_waverider_tab": ("generate_waverider", {}),
-    "mfof_waverider_tab": ("_on_generate", {"n_z_spin": 40, "n_x_spin": 30}),
-    "pswr_waverider_tab": ("generate_waverider", {}),
-    "gvwd_waverider_tab": ("generate_geometry", {}),
-    "ltoc_waverider_tab": ("generate", {"stations_spin": 7, "points_spin": 20}),
 }
 
 
@@ -119,16 +111,15 @@ def test_mesh_dialog_lists_every_design_tab(hub):
         if not handoff.has_geometry(getattr(hub, attr)):
             _generate(hub, attr)
     dlg = W.MeshSelectDialog(hub, hub.last_stl_file, hub.shadow_waverider_tab,
-                             ltoc_tab=hub.ltoc_waverider_tab,
                              sources=hub._analysis_sources(),
                              last_stl_source=hub.last_stl_source)
     names = {name: dlg._btn_group.button(i) for i, (name, _) in dlg._tab_sources.items()}
     assert len(names) == len(TABS) + 1                               # + the OC tab
     assert all(radio.isEnabled() for radio in names.values())
-    names["PSWR-1 Waverider"].setChecked(True)
+    names["Planar Waverider"].setChecked(True)
     dlg._on_accept()
     path, source = dlg.get_result()
-    assert source == "PSWR-1 Waverider" and _mesh(path)[1]
+    assert source == "Planar Waverider" and _mesh(path)[1]
     names["Cone-derived Waverider"].setChecked(True)                # earlier source keys kept
     dlg._on_accept()
     assert dlg.get_result()[1] == "shadow"
@@ -184,12 +175,11 @@ def test_optimized_design_loads_back_into_its_tab(hub, attr):
 
 
 def test_short_optimization_run_and_apply(hub, tmp_path, monkeypatch):
-    """GVWD caret through the Optimization tab's worker: designs are logged,
-    the Pareto designs written, and the best one applied to the GVWD tab."""
+    """The cone-derived waverider through the Optimization tab's worker: designs
+    are logged, the Pareto designs written, and the best one applied to its tab."""
     pytest.importorskip("pymoo")
     monkeypatch.chdir(tmp_path)                          # results/ goes here
-    tab = hub.gvwd_waverider_tab
-    tab.mode_combo.setCurrentIndex(2)                    # caret
+    tab = _generate(hub, "shadow_waverider_tab")
     hub.send_to_optimization(tab)
     opt = hub.optimization_tab
     opt.pop_size_spin.setValue(10)
@@ -210,7 +200,7 @@ def test_short_optimization_run_and_apply(hub, tmp_path, monkeypatch):
 
     designs = pd.read_csv(os.path.join(folder, "designs.csv"))
     assert len(designs) == 50 and designs["Success"].all()
-    assert list(designs.columns[3:5]) == ["theta_d_deg", "Lambda_deg"]
+    assert list(designs.columns[3:6]) == ["shock_angle", "a2", "a0"]
     assert len(os.listdir(os.path.join(folder, "pareto_designs"))) >= 3   # stl, json, info
     start = float(log.split("Starting design: CL/CD=")[1].split(",")[0])
     assert designs["CL/CD"].max() > start
@@ -218,7 +208,7 @@ def test_short_optimization_run_and_apply(hub, tmp_path, monkeypatch):
     opt.apply_best_design()
     best = designs.loc[designs["CL/CD"].idxmax()]
     p = tab.optimization_case().params()
-    assert p["theta_d_deg"] == pytest.approx(best["theta_d_deg"], abs=0.01)
+    assert p["shock_angle"] == pytest.approx(best["shock_angle"], abs=0.05)   # the spin box keeps 1 decimal
     assert hub.tab_widget.currentWidget() is tab
 
 
@@ -229,7 +219,7 @@ def test_aero_analysis_applies_the_corrections(hub, tmp_path, monkeypatch):
     from aero_corrections import INVISCID, AeroCorrections
 
     monkeypatch.chdir(tmp_path)                          # the worker writes its VTK file here
-    tab = _generate(hub, "gvwd_waverider_tab")
+    tab = _generate(hub, "shadow_waverider_tab")
     hub.send_to_aero_analysis(tab)
     assert hub.aero_corrections_group.corrections() == AeroCorrections()
     assert hub.import_corrections_group.corrections() == AeroCorrections()
@@ -257,22 +247,6 @@ def test_aero_analysis_applies_the_corrections(hub, tmp_path, monkeypatch):
     assert hub.aero_corrections_group.corrections() == AeroCorrections("freestream", "off")
     assert not hub.aero_corrections_group.wall_spin.isEnabled()
     hub.aero_corrections_group.set_corrections(AeroCorrections())
-
-
-def test_gvwd_tab_base_pressure(hub):
-    """The GVWD tab's own aero uses its base-pressure choice (Igra by default)."""
-    tab = _generate(hub, "gvwd_waverider_tab")
-    assert tab.base_pressure_combo.currentData() == "igra"
-    tab.run_on_design()
-    igra = tab.on_design
-    assert igra["base_pressure"] == "igra" and igra["CD_base"] > 0.0
-    assert "CD_base" in tab.output_label.text()
-    assert tab._build_run_config().sweep.base_pressure == "igra"
-    tab.base_pressure_combo.setCurrentIndex(tab.base_pressure_combo.findData("freestream"))
-    tab.run_on_design()
-    assert tab.on_design["CD_base"] == 0.0
-    assert tab.on_design["LD"] > igra["LD"]
-    tab.base_pressure_combo.setCurrentIndex(tab.base_pressure_combo.findData("igra"))
 
 
 def test_window_fits_a_screen(hub):

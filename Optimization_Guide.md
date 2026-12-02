@@ -219,8 +219,7 @@ tab. The Aero Analysis tab has the same group.
 
 ### Other design methods (Send to Optimization)
 
-Every design tab (Cone-derived, Planar, Hybrid, VMN, VMOF, VMPLO, MFOF, PSWR-1,
-GVWD, LTOCs) has a **Send to Optimization** button. It opens the tab's
+The Cone-derived and Planar tabs have a **Send to Optimization** button. It opens the tab's
 current inputs in the Optimization tab as a new entry of **Design Method**:
 
 - **Variables.** A table lists the parameters that may vary, with their current
@@ -239,18 +238,10 @@ current inputs in the Optimization tab as a new entry of **Design Method**:
 |-----|-------------------|--------------|
 | Cone-derived | shock angle, A2, A0 (and A3 for 3rd order) | — |
 | Planar | n, beta, epsilon, p1–p3 (the tab's own optimizer bounds) | width |
-| Hybrid | X1–X4, OC share at root and tip | blend exponent, transition centre |
-| VMN | shock angle, S, A0 | Mach range |
-| VMOF | X1–X4 | shock angle |
-| VMPLO | exponent n and ICC height at centre and tip | Mach distribution, shock angle |
-| MFOF | shock angle, flat length L_s, y5, y6 | Mach distribution |
-| PSWR-1 | the three shock-angle knots, sweep | flat fraction |
-| GVWD | the mode's shape angles and body dimensions (fins left out) | — |
-| LTOCs | FCT height, base ellipse size | upstream ellipse size |
 
-A design whose geometry fails (outside a method's design space, a refused
-LTOCs station, an inverted surface) counts as failed and is penalised; the
-log shows why. Lower the tab's resolution (stations, planes) for faster runs.
+A design whose geometry fails (outside a method's design space, crossing
+or inverted surfaces) counts as failed and is penalised; the log shows why.
+Lower the tab's resolution (stations, grid points) for faster runs.
 
 ---
 

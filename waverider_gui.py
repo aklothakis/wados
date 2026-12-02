@@ -129,78 +129,6 @@ except ImportError as e:
     print(f"Planar waverider tab not available: {e}")
     PLANAR_WAVERIDER_AVAILABLE = False
 
-# Import hybrid waverider tab
-try:
-    from hybrid_waverider_tab import HybridWaveriderTab
-    HYBRID_WAVERIDER_AVAILABLE = True
-except ImportError as e:
-    print(f"Hybrid waverider tab not available: {e}")
-    HYBRID_WAVERIDER_AVAILABLE = False
-
-# Import VMN waverider tab
-try:
-    from vmn_waverider_tab import VMNWaveriderTab
-    VMN_WAVERIDER_AVAILABLE = True
-except ImportError as e:
-    print(f"VMN waverider tab not available: {e}")
-    VMN_WAVERIDER_AVAILABLE = False
-
-# Import VMOF waverider tab
-try:
-    from vmof_waverider_tab import VMOFWaveriderTab
-    VMOF_WAVERIDER_AVAILABLE = True
-except ImportError as e:
-    print(f"VMOF waverider tab not available: {e}")
-    VMOF_WAVERIDER_AVAILABLE = False
-
-# Import VMPLO waverider tab
-try:
-    from vmplo_waverider_tab import VMPLOWaveriderTab
-    VMPLO_WAVERIDER_AVAILABLE = True
-except ImportError as e:
-    print(f"VMPLO waverider tab not available: {e}")
-    VMPLO_WAVERIDER_AVAILABLE = False
-
-# Import Liu 2019 waverider tab
-try:
-    from liu2019_waverider_tab import Liu2019WaveriderTab
-    LIU2019_WAVERIDER_AVAILABLE = True
-except ImportError as e:
-    print(f"Liu 2019 waverider tab not available: {e}")
-    LIU2019_WAVERIDER_AVAILABLE = False
-
-# Import MFOF waverider tab (Phase 2 architectural refactor of Liu 2019)
-try:
-    from mfof_waverider_tab import MFOFWaveriderTab
-    MFOF_WAVERIDER_AVAILABLE = True
-except ImportError as e:
-    print(f"MFOF waverider tab not available: {e}")
-    MFOF_WAVERIDER_AVAILABLE = False
-
-# Import PSWR-1 (Plasma-Sheath Variable-Wedge) waverider tab — Phase 1
-try:
-    from pswr_waverider_tab import PSWRWaveriderTab
-    PSWR_WAVERIDER_AVAILABLE = True
-except ImportError as e:
-    print(f"PSWR-1 waverider tab not available: {e}")
-    PSWR_WAVERIDER_AVAILABLE = False
-
-# Import GVWD (Glide-Vehicle Wedge-Derived) waverider tab — Phase 7
-try:
-    from gvwd_waverider_tab import GVWDWaveriderTab
-    GVWD_WAVERIDER_AVAILABLE = True
-except ImportError as e:
-    print(f"GVWD waverider tab not available: {e}")
-    GVWD_WAVERIDER_AVAILABLE = False
-
-# Import LTOCs (Local-Turning Osculating Cones, Zheng et al. 2020) waverider tab
-try:
-    from ltoc_waverider_tab import LTOCWaveriderTab
-    LTOC_WAVERIDER_AVAILABLE = True
-except ImportError as e:
-    print(f"LTOCs waverider tab not available: {e}")
-    LTOC_WAVERIDER_AVAILABLE = False
-
 # Import Claude assistant tab
 try:
     from claude_assistant_tab import ClaudeAssistantTab
@@ -540,7 +468,7 @@ class MeshSelectDialog(QDialog):
     """
 
     def __init__(self, parent, last_stl_file, shadow_waverider_tab, title="Select Mesh",
-                 ltoc_tab=None, sources=None, last_stl_source=None):
+                 sources=None, last_stl_source=None):
         super().__init__(parent)
         self.setWindowTitle(title)
         self.setMinimumWidth(420)
@@ -576,11 +504,10 @@ class MeshSelectDialog(QDialog):
         self._btn_group.addButton(self.radio_imported, 0)
 
         # --- Sources: design tabs ---
-        if sources is None:                     # the two tabs the dialog used to know
-            sources = [(n, t) for n, t in (("Cone-derived Waverider", shadow_waverider_tab),
-                                           ("LTOCs Waverider", ltoc_tab)) if t is not None]
+        if sources is None:                     # the tab the dialog used to know
+            sources = [("Cone-derived Waverider", shadow_waverider_tab)] if shadow_waverider_tab else []
         self._tab_sources = {}                  # button id -> (name, tab)
-        self.radio_shadow = self.radio_ltoc = None
+        self.radio_shadow = None
         any_checked = self._has_imported
         for i, (name, tab) in enumerate(sources):
             if handoff.has_geometry(tab):
@@ -596,15 +523,10 @@ class MeshSelectDialog(QDialog):
             self._tab_sources[10 + i] = (name, tab)
             if tab is shadow_waverider_tab:
                 self.radio_shadow = radio
-            if tab is ltoc_tab:
-                self.radio_ltoc = radio
         # Without that tab the attribute is a disabled stand-in, as before
         if self.radio_shadow is None:
             self.radio_shadow = QRadioButton("Cone-Derived Waverider")
             self.radio_shadow.setEnabled(False)
-        if self.radio_ltoc is None:
-            self.radio_ltoc = QRadioButton("LTOCs Waverider")
-            self.radio_ltoc.setEnabled(False)
 
         # --- Source: Browse for STL ---
         self.radio_browse = QRadioButton("Browse for STL file\u2026")
@@ -1390,15 +1312,6 @@ class WaveriderGUI(QMainWindow):
         # Add planar waverider params if tab exists
         if hasattr(self, 'planar_waverider_tab'):
             data['planar_waverider'] = self.planar_waverider_tab.get_params_dict()
-        # Add hybrid waverider params if tab exists
-        if hasattr(self, 'hybrid_waverider_tab'):
-            data['hybrid_waverider'] = self.hybrid_waverider_tab.get_params_dict()
-        # Add VMPLO waverider params if tab exists
-        if hasattr(self, 'vmplo_waverider_tab'):
-            data['vmplo_waverider'] = self.vmplo_waverider_tab.get_params_dict()
-        # Add LTOCs waverider params if tab exists
-        if hasattr(self, 'ltoc_waverider_tab'):
-            data['ltoc_waverider'] = self.ltoc_waverider_tab.get_params_dict()
         with open(path, 'w') as f:
             json.dump(data, f, indent=2)
 
@@ -1412,12 +1325,6 @@ class WaveriderGUI(QMainWindow):
             self.shadow_waverider_tab.set_params_dict(data['cone_waverider'])
         if 'planar_waverider' in data and hasattr(self, 'planar_waverider_tab'):
             self.planar_waverider_tab.set_params_dict(data['planar_waverider'])
-        if 'hybrid_waverider' in data and hasattr(self, 'hybrid_waverider_tab'):
-            self.hybrid_waverider_tab.set_params_dict(data['hybrid_waverider'])
-        if 'vmplo_waverider' in data and hasattr(self, 'vmplo_waverider_tab'):
-            self.vmplo_waverider_tab.set_params_dict(data['vmplo_waverider'])
-        if 'ltoc_waverider' in data and hasattr(self, 'ltoc_waverider_tab'):
-            self.ltoc_waverider_tab.set_params_dict(data['ltoc_waverider'])
 
     def _save_parameters(self):
         """Save parameters to a user-chosen JSON file."""
@@ -1846,7 +1753,7 @@ class WaveriderGUI(QMainWindow):
     # ------------------------------------------------------------------
 
     def design_tab(self, title):
-        """The design tab called ``title`` (e.g. "PSWR-1 Waverider"), or None."""
+        """The design tab called ``title`` (e.g. "Planar Waverider"), or None."""
         return next((t for n, t in self._analysis_sources() if n == title), None)
 
     def _show_optimization(self):
@@ -2683,70 +2590,6 @@ class WaveriderGUI(QMainWindow):
             self.planar_waverider_tab = PlanarWaveriderTab(parent=self)
             self._planar_tab_index = self.tab_widget.count()
             self.tab_widget.addTab(self.planar_waverider_tab, "Planar Waverider")
-
-        # ── Tab 6: Hybrid Waverider (OC+CD blend) ──
-        self._hybrid_tab_index = -1
-        if HYBRID_WAVERIDER_AVAILABLE:
-            self.hybrid_waverider_tab = HybridWaveriderTab(parent=self)
-            self._hybrid_tab_index = self.tab_widget.count()
-            self.tab_widget.addTab(self.hybrid_waverider_tab, "Hybrid Waverider")
-
-        # ── Tab 7: VMN Waverider (Variable Mach Number) ──
-        self._vmn_tab_index = -1
-        if VMN_WAVERIDER_AVAILABLE:
-            self.vmn_waverider_tab = VMNWaveriderTab(parent=self)
-            self._vmn_tab_index = self.tab_widget.count()
-            self.tab_widget.addTab(self.vmn_waverider_tab, "VMN Waverider")
-
-        # ── Tab 8: VMOF Waverider (Variable Mach Osculating Flowfield) ──
-        self._vmof_tab_index = -1
-        if VMOF_WAVERIDER_AVAILABLE:
-            self.vmof_waverider_tab = VMOFWaveriderTab(parent=self)
-            self._vmof_tab_index = self.tab_widget.count()
-            self.tab_widget.addTab(self.vmof_waverider_tab, "VMOF Waverider")
-
-        # ── Tab 9: VMPLO Waverider (Variable Mach Power-Law Osculating) ──
-        self._vmplo_tab_index = -1
-        if VMPLO_WAVERIDER_AVAILABLE:
-            self.vmplo_waverider_tab = VMPLOWaveriderTab(parent=self)
-            self._vmplo_tab_index = self.tab_widget.count()
-            self.tab_widget.addTab(self.vmplo_waverider_tab, "VMPLO Waverider")
-
-        # ── Tab 10: Liu 2019 Variable-Mach Osculating Flowfield Waverider ──
-        # TEMPORARILY DISABLED FOR SCREENSHOTS — restore by uncommenting the block below.
-        self._liu2019_tab_index = -1
-        # if LIU2019_WAVERIDER_AVAILABLE:
-        #     self.liu2019_waverider_tab = Liu2019WaveriderTab(parent=self)
-        #     self._liu2019_tab_index = self.tab_widget.count()
-        #     self.tab_widget.addTab(self.liu2019_waverider_tab, "Liu 2019 Waverider")
-
-        # ── Tab 11: MFOF Waverider (Multi-Flowfield Osculating Framework, Phase 2) ──
-        self._mfof_tab_index = -1
-        if MFOF_WAVERIDER_AVAILABLE:
-            self.mfof_waverider_tab = MFOFWaveriderTab(parent=self)
-            self._mfof_tab_index = self.tab_widget.count()
-            self.tab_widget.addTab(self.mfof_waverider_tab, "MFOF Waverider")
-
-        # ── Tab 12: PSWR-1 (Plasma-Sheath Variable-Wedge, Phase 1) ──
-        self._pswr_tab_index = -1
-        if PSWR_WAVERIDER_AVAILABLE:
-            self.pswr_waverider_tab = PSWRWaveriderTab(parent=self)
-            self._pswr_tab_index = self.tab_widget.count()
-            self.tab_widget.addTab(self.pswr_waverider_tab, "PSWR-1 Waverider")
-
-        # ── Tab 13: GVWD (Glide-Vehicle Wedge-Derived, Phase 7) ──
-        self._gvwd_tab_index = -1
-        if GVWD_WAVERIDER_AVAILABLE:
-            self.gvwd_waverider_tab = GVWDWaveriderTab(parent=self)
-            self._gvwd_tab_index = self.tab_widget.count()
-            self.tab_widget.addTab(self.gvwd_waverider_tab, "GVWD Waverider")
-
-        # ── Tab 14: LTOCs (Local-Turning Osculating Cones, Zheng et al. 2020) ──
-        self._ltoc_tab_index = -1
-        if LTOC_WAVERIDER_AVAILABLE:
-            self.ltoc_waverider_tab = LTOCWaveriderTab(parent=self)
-            self._ltoc_tab_index = self.tab_widget.count()
-            self.tab_widget.addTab(self.ltoc_waverider_tab, "LTOCs Waverider")
 
         layout.addWidget(self.tab_widget)
         return panel
@@ -4759,7 +4602,6 @@ class WaveriderGUI(QMainWindow):
             self, self.last_stl_file,
             getattr(self, 'shadow_waverider_tab', None),
             title="Select Mesh to Preview",
-            ltoc_tab=getattr(self, 'ltoc_waverider_tab', None),
             sources=self._analysis_sources(),
             last_stl_source=self.last_stl_source)
         if dialog.exec_() != QDialog.Accepted:
@@ -4799,7 +4641,7 @@ class WaveriderGUI(QMainWindow):
             # Update info
             file_size = os.path.getsize(stl_path) / 1024  # KB
             source_tag = {"imported": "Imported", "shadow": "Cone-Derived",
-                          "ltoc": "LTOCs", "browse": "File"}.get(source_name, source_name)
+                          "browse": "File"}.get(source_name, source_name)
             self.mesh_info_label.setText(
                 f"\u2713 {source_tag}: {num_triangles} triangles, {file_size:.1f} KB"
             )
@@ -4856,7 +4698,6 @@ class WaveriderGUI(QMainWindow):
             self, self.last_stl_file,
             getattr(self, 'shadow_waverider_tab', None),
             title="Select Mesh for PySAGAS Analysis",
-            ltoc_tab=getattr(self, 'ltoc_waverider_tab', None),
             sources=self._analysis_sources(),
             last_stl_source=self.last_stl_source)
         if dialog.exec_() != QDialog.Accepted:
@@ -5096,7 +4937,6 @@ class WaveriderGUI(QMainWindow):
             self, self.last_stl_file,
             getattr(self, 'shadow_waverider_tab', None),
             title="Select Mesh for AeroDeck Sweep",
-            ltoc_tab=getattr(self, 'ltoc_waverider_tab', None),
             sources=self._analysis_sources(),
             last_stl_source=self.last_stl_source)
         if dialog.exec_() != QDialog.Accepted:

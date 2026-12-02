@@ -23,7 +23,7 @@ Verify the install:
 
 ```bash
 python check_setup.py
-pytest gvwd/tests/ pysagas/tests/
+pytest pysagas/tests/ waverider_generator/tests/
 ```
 
 Optional dependencies (each silently degrades when absent — the GUI
@@ -50,11 +50,6 @@ its own tab in the GUI; switch between them from the top tab bar.
 | **OC Waverider**       | Osculating-cone, Taylor–Maccoll conical-flow design point.                              |
 | **Cone-derived (SHADOW)** | Polynomial leading edge projected onto a conical shock; gradient-based optimizer.   |
 | **Planar Waverider**   | 9-parameter analytical model (Jessen et al. 2026) with closed-form aero evaluation.     |
-| **VMOF Waverider**     | Variable-Mach Osculating Flowfield (Liu et al. 2019).                                   |
-| **MFOF Waverider**     | Multi-Flowfield Osculating Framework — refactored production version of the VMOF method. |
-| **GVWD Waverider**     | Glide-Vehicle Wedge-Derived (HTV-2 / Fattah-2 / Avangard archetype) — five geometry modes. |
-| **PSWR-1 Waverider**   | Plasma-Sheath-Shaped Variable-Wedge waverider — variable-wedge β(y) for plasma-sheath shaping. |
-| **LTOCs Waverider**    | Local-Turning Osculating Cones (Zheng et al. 2020): waverider from a prescribed 3-D shock surface; reproduces the paper's published lift and drag to 0.4 %. See [`docs/ltoc/user_guide.md`](docs/ltoc/user_guide.md). |
 
 ### Experimental / research
 
@@ -63,10 +58,6 @@ the understanding that defaults and outputs may change between revisions.
 
 | Tab                          | Method                                                                |
 |------------------------------|-----------------------------------------------------------------------|
-| **VMN Waverider**            | Variable Mach Number Waverider (Li et al. 2018).                      |
-| **VMPLO Waverider**          | Variable-Mach Power-Law Osculating Waverider.                         |
-| **Hybrid Waverider**         | Hybrid OC / cone-derived blends.                                      |
-| **Liu 2019 Waverider**       | Paper-faithful reference implementation of the Liu et al. 2019 method (used for MFOF equivalence checks). |
 | **Multi-Mach Hunter**        | Surrogate-driven multi-Mach design exploration.                       |
 | **Off-design Surrogate**     | Pre-trained NN surrogate for off-design coefficient prediction.       |
 
@@ -82,9 +73,10 @@ the understanding that defaults and outputs may change between revisions.
                    NSGA-II optimization (pymoo)  /  surrogate ensemble
 ```
 
-- **Geometry generators** live in dedicated subpackages (`gvwd/`, `pswr/`,
-  `liu2019/`, `mfof/`, `ltoc/`, `waverider_generator/`) or as standalone modules
-  (`planar_waverider.py`, `shadow_waverider.py`).
+- **Geometry generators**: `waverider_generator/` (osculating cone) and the
+  standalone modules `shadow_waverider.py` (cone-derived) and
+  `planar_waverider.py`. `geometry_export.py` turns any of them into a closed
+  triangle mesh and writes STL and STEP.
 - **Aero solver**: vendored [`pysagas/`](pysagas/), an oblique-shock + Prandtl–Meyer
   panel method.
 - **Base pressure, skin friction and blunt LE** (`aero_corrections.py`):
@@ -117,15 +109,14 @@ the understanding that defaults and outputs may change between revisions.
 wados/
 ├── waverider_gui.py            # Main GUI entry point
 ├── *_tab.py                    # Per-method tab widgets
-├── gvwd/                       # Glide-Vehicle Wedge-Derived library
-├── pswr/                       # Plasma-Sheath Variable-Wedge library
-├── liu2019/  mfof/             # Variable-Mach osculating-flowfield libraries
-├── ltoc/                       # Local-turning osculating cones (LTOCs) library
-├── waverider_generator/        # Osculating-cone generator
+├── shadow_waverider.py         # Cone-derived (SHADOW) generator
+├── planar_waverider*.py        # Planar waverider: generator, aero, optimizer
+├── geometry_export.py          # Closed meshes, STL / STEP export
+├── aero_corrections.py         # Base pressure, skin friction, blunt LE
+├── method_optimization.py      # NSGA-II for the design tabs
+├── waverider_generator/        # Osculating-cone generator, LE blunting, tests
 ├── pysagas/                    # Vendored aero solver (panel method)
 ├── surrogate_model/            # Pre-trained ensemble surrogates (.pkl)
-├── examples/                   # Example scripts and YAML configs
-├── docs/                       # Additional documentation
 ├── Optimization_Guide.md
 ├── Surrogate_Optimization_Tutorial.md
 ├── requirements.txt
@@ -143,9 +134,8 @@ Exports and the Aero Analysis tab use one frame (the PySAGAS frame):
 - `z` = spanwise (symmetry plane `z = 0`)
 - STL in metres; STEP export scale factor `1000` (m → mm)
 
-Some libraries work internally in another frame (GVWD, PSWR-1 and the planar
-waverider use `y` spanwise, `z` up; LTOCs uses `Z` down) and convert on export —
-check the method's own docstring.
+The planar waverider works internally in another frame (`y` spanwise, `z` up)
+and converts on export.
 
 ---
 
@@ -155,25 +145,18 @@ check the method's own docstring.
   configuration, multi-objective strategies.
 - [`Surrogate_Optimization_Tutorial.md`](Surrogate_Optimization_Tutorial.md) — building
   and using surrogate models for fast design exploration.
-- [`gvwd/docs/`](gvwd/docs/) — GVWD library: validation suite, methodology,
-  glossary.
-- [`docs/ltoc/user_guide.md`](docs/ltoc/user_guide.md) — LTOCs waverider: using the
-  tab and the library, validation, references; gate reports in [`docs/ltoc/`](docs/ltoc/).
-- [`docs/`](docs/) — additional notes and design references.
 
 ---
 
 ## Testing
 
 ```bash
-# GVWD library — 146 tests, ~10 s
-pytest gvwd/tests/
-
 # Vendored PySAGAS solver
 pytest pysagas/tests/
 
-# LTOCs library (the GUI tests run only where PyQt5 is installed)
-pytest ltoc/tests/
+# Geometry, export, aero corrections and optimization
+# (the GUI tests run only where PyQt5 is installed)
+pytest waverider_generator/tests/
 ```
 
 CI runs these suites on every push and pull-request via
@@ -192,50 +175,43 @@ it was developed against; install from PyPI if you only need the solver.
 
 The methods implemented in WADOS draw on the following works:
 
-1. **Liu, J., Hou, Z., Chen, X., & Zhang, J. (2019).** Novel osculating
-   flowfield methodology for wide-speed-range waverider vehicles across
-   variable Mach numbers. *Acta Astronautica*, **162**, 160–167.
-   [doi:10.1016/j.actaastro.2019.06.004](https://doi.org/10.1016/j.actaastro.2019.06.004)
-   — basis of the VMOF / Liu 2019 / MFOF tabs.
-
-2. **Kontogiannis, K., Sóbester, A., & Taylor, N. (2017).** Efficient
+1. **Kontogiannis, K., Sóbester, A., & Taylor, N. (2017).** Efficient
    parameterization of waverider geometries. *Journal of Aircraft*,
    **54**(3).
    [doi:10.2514/1.C033902](https://doi.org/10.2514/1.C033902)
    — geometry parameterisation strategies.
 
-3. **Son, J., Son, C., & Yee, K. (2022).** A novel direct optimization
+2. **Son, J., Son, C., & Yee, K. (2022).** A novel direct optimization
    framework for hypersonic waverider inverse design methods.
    *Aerospace*, **9**(7), 348.
    [doi:10.3390/aerospace9070348](https://doi.org/10.3390/aerospace9070348)
    — inverse-design optimisation approach.
 
-4. **Weaver, A. S. (2025).** *Investigating Stability of Cone-Derived
+3. **Weaver, A. S. (2025).** *Investigating Stability of Cone-Derived
    Hypersonic Waverider Vehicles via Design Space Exploration.*
    Master's Thesis, Utah State University.
    [digitalcommons.usu.edu/etd2023/485](https://digitalcommons.usu.edu/etd2023/485)
    — cone-derived waverider stability analysis (Cone-derived / SHADOW tab).
 
-5. **Mackle, K., & Jahn, I. (2024).** Efficient and flexible methodology
+4. **Mackle, K., & Jahn, I. (2024).** Efficient and flexible methodology
    for the aerodynamic shape optimisation of hypersonic vehicle concepts
    in a high-dimensional design space. *AIAA SCITECH 2024 Forum*, p. 2838.
    [doi:10.2514/6.2024-2838](https://doi.org/10.2514/6.2024-2838)
    — author of PySAGAS, the panel-method aero solver vendored here.
 
-6. **Igra, D. (2018).** Extension of the simple analytical model for
+5. **Igra, D. (2018).** Extension of the simple analytical model for
    waverider design. *Journal of Spacecraft and Rockets*, **55**(4),
    1024–1027. https://doi.org/10.2514/1.A34089
    — base-pressure correlation used by `aero_corrections.py`.
 
-7. **Igra, D. (2019).** Nonslender waverider design implementation into
+6. **Igra, D. (2019).** Nonslender waverider design implementation into
    simple analytical model for waverider design. *Journal of Spacecraft and
    Rockets*, **56**(3), 967–970. https://doi.org/10.2514/1.A34415
    — effect of turbulent friction and base pressure on L/D.
 
 Additional references (cited in individual module headers): Sobieczky
-(1990) and Rodi (osculating-cone framework); Nonweiler (caret reference
-geometry); Li et al. (2018, VMN); Tauber & Sutton (1991, convective
-heating).
+(1990) and Rodi (osculating-cone framework); Tauber & Sutton (1991,
+convective heating).
 
 ---
 

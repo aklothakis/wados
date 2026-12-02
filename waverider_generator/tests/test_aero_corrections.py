@@ -32,13 +32,10 @@ def _solve(mesh, mach, aoa=0.0):
 
 
 @pytest.fixture(scope="module")
-def caret():
-    import method_optimization as M
+def caret(caret_body):
     from geometry_export import mesh_planform_area
 
-    g = M.build("gvwd", dict(mode="caret", M_design=6.0, theta_d_deg=14.0, Lambda_deg=70.0,
-                             L=10.0, gamma=1.4))
-    return g.mesh, _solve(g.mesh, 6.0), mesh_planform_area(g.mesh)
+    return caret_body, _solve(caret_body, 6.0), mesh_planform_area(caret_body)
 
 
 def test_base_pressure_ratio():
@@ -87,7 +84,7 @@ def test_base_pressure_acts_on_the_base_only(caret):
         assert r["CD_base"] == pytest.approx(-p_b * A_base / (q * S), rel=1e-9)
         assert r["CD"] == pytest.approx(r["CD_inviscid"] + r["CD_base"], rel=1e-12)
         assert r["CL"] == pytest.approx(r["CL_inviscid"], abs=1e-12)
-    assert r["base_faces"] == 2
+    assert r["base_faces"] == 1                         # the caret's one base triangle
 
 
 def _plate(L=2.0, b=0.5, n=2000):
@@ -106,7 +103,7 @@ def _plate(L=2.0, b=0.5, n=2000):
 def test_flat_plate_friction(model, k, power):
     """Sum of face forces = 2 b (1/2 rho* u^2) k L / Re*_L^power, the integral
     of the local law (0.664 Re^-1/2 or 0.0592 Re^-1/5) over the plate."""
-    from pswr.aero.viscous import eckert_reference_T, sutherland_viscosity
+    from aero_corrections import eckert_reference_T, sutherland_viscosity
 
     L, b, M, Tw = 2.0, 0.5, 6.0, 1000.0
     c, nrm, A = _plate(L, b)
@@ -148,10 +145,11 @@ def test_friction_on_a_waverider(caret):
 def test_evaluate_design_applies_the_corrections():
     import method_optimization as M
 
-    params = dict(mode="caret", M_design=6.0, theta_d_deg=14.0, Lambda_deg=70.0, L=10.0, gamma=1.4)
+    params = dict(mach=6.0, shock_angle=12.0, order="2nd Order", a3=0.0, a2=-2.0, a0=-0.15,
+                  n_le=21, n_stream=20, length=1.0, top_surface_a=0.0)
     flow = dict(mach=6.0, pressure=P, temperature=T, aoa=0.0)
-    raw = M.evaluate_design("gvwd", params, flow)
-    corr = M.evaluate_design("gvwd", params, dict(flow, corrections=AeroCorrections().to_dict()))
+    raw = M.evaluate_design("shadow", params, flow)
+    corr = M.evaluate_design("shadow", params, dict(flow, corrections=AeroCorrections().to_dict()))
     assert raw["success"] and corr["success"]
     assert raw["CD_base"] == raw["CD_friction"] == 0.0 and raw["CD"] == raw["CD_inviscid"]
     assert corr["CD_inviscid"] == pytest.approx(raw["CD"], rel=1e-12)

@@ -29,12 +29,8 @@ def test_half_cylinder_drag(sweep_deg):
 
 
 @pytest.fixture(scope="module")
-def caret():
-    import method_optimization as M
-
-    g = M.build("gvwd", dict(mode="caret", M_design=6.0, theta_d_deg=14.0, Lambda_deg=70.0,
-                             L=10.0, gamma=1.4))
-    return g.mesh
+def caret(caret_body):
+    return caret_body
 
 
 def test_leading_edge_found_on_the_caret(caret):
@@ -47,7 +43,7 @@ def test_leading_edge_found_on_the_caret(caret):
     found = sorted(map(tuple, np.round(np.vstack([p0, p1]), 9)))
     assert found == sorted(map(tuple, np.round(np.vstack([apex, apex, *tips]), 9)))
     assert np.all((na + nb)[:, 0] < 0.0)                    # facing upstream
-    # 70 deg in planform; the edge also drops (anhedral), so it is less swept to the flow
+    # 70 deg in planform
     edge = tips[0] - apex
     assert B.flow_sweep(p0, p1, [1, 0, 0]) == pytest.approx(
         [math.asin(edge[0] / np.linalg.norm(edge))] * 2, abs=1e-12)
@@ -55,8 +51,12 @@ def test_leading_edge_found_on_the_caret(caret):
     assert len(B.sharp_leading_edges(v, caret.faces, [-1, 0, 0])[0]) == 0   # from behind: no LE
 
 
+def _tauber_sutton(rho, V, R, sweep):
+    """Stagnation-line heat flux, Tauber & Sutton (1991), swept: Beckwith & Cohen (1961)."""
+    return 1.83e-4 * math.sqrt(rho / R) * V ** 3.15 * math.sqrt(math.cos(sweep))
+
+
 def test_models_follow_their_sources():
-    from gvwd.heating.fay_riddell import swept_LE_heat_flux
     from planar_waverider_aero import pressure_bleed_correction
     from waverider_generator.leading_edge_blunting import compute_sweep_scaled_radius
 
@@ -69,7 +69,10 @@ def test_models_follow_their_sources():
     assert B.pressure_bleed(6.0, 0.05, 1.2, 40.0) == pytest.approx(
         pressure_bleed_correction(6.0, 0.05, 1.2, 40.0))
     q = B.le_heat_flux(0.04, 1800.0, np.array([0.005, 0.0]), np.radians([60.0, 60.0]))
-    assert q[0] == pytest.approx(swept_LE_heat_flux(0.04, 1800.0, 0.005, math.radians(60.0)))
+    assert q[0] == pytest.approx(_tauber_sutton(0.04, 1800.0, 0.005, math.radians(60.0)))
+    # Rayleigh-pitot Cp_max (Anderson Eq. 3.41): 1.818 at M = 6, 1.839 as M -> infinity
+    assert B.cp_max(6.0) == pytest.approx(1.8181, abs=1e-4)
+    assert B.cp_max(1e4) == pytest.approx(1.8394, abs=1e-4)
     assert q[1] == np.inf
 
 
@@ -108,8 +111,7 @@ def test_blunt_le_in_the_corrections(caret):
         bleed["CD_inviscid"] + bleed["CD_base"] + bleed["CD_friction"] + bleed["CD_le"]
         + bleed["CD_bleed"], rel=1e-12)
     # heat flux: Tauber-Sutton at the LE's sweep to the flow, R = 5 mm
-    from gvwd.heating.fay_riddell import swept_LE_heat_flux
     rho, V = 2549.0 / (287.0 * 221.55), 6.0 * math.sqrt(1.4 * 287.0 * 221.55)
     sweep = math.asin(edge[0] / np.linalg.norm(edge))
-    assert r1["q_LE_max"] == pytest.approx(swept_LE_heat_flux(rho, V, 0.005, sweep), rel=1e-9)
+    assert r1["q_LE_max"] == pytest.approx(_tauber_sutton(rho, V, 0.005, sweep), rel=1e-9)
     assert "blunt LE: R = 5 mm (uniform)" in r1["corrections"]

@@ -16,7 +16,7 @@ rounded to radius R adds (``aero_corrections`` applies these):
    Planar tab uses it. It was fitted to planar waveriders; elsewhere it is an
    estimate.
 3. **Stagnation-line heat flux.** Tauber-Sutton with the Beckwith-Cohen
-   sweep factor sqrt(cos Lambda) [3], ``gvwd.heating.fay_riddell``.
+   sweep factor sqrt(cos Lambda) [3].
 
 Not modelled: the strip of sharp-wedge surface the rounding removes (about
 R / tan(wedge angle) wide), and the bow shock's effect on the rest of the
@@ -36,10 +36,12 @@ SWEEP_EXPONENT = 2.2       # sweep-scaled radius R cos^2.2(Lambda), as leading_e
 
 
 def cp_max(M_inf, gamma=1.4):
-    """Rayleigh-pitot stagnation Cp (modified Newtonian)."""
-    from gvwd.thermo.newtonian import cp_max_modified_newtonian
-
-    return cp_max_modified_newtonian(M_inf, gamma)
+    """Rayleigh-pitot stagnation Cp (modified Newtonian), Anderson Eq. 3.41 [1]."""
+    if M_inf <= 1.0:
+        raise ValueError(f"M_inf must be supersonic; got {M_inf}")
+    M2 = M_inf * M_inf
+    pitot = ((gamma + 1.0) ** 2 * M2 / (4.0 * gamma * M2 - 2.0 * (gamma - 1.0))) ** (gamma / (gamma - 1.0))
+    return float(2.0 / (gamma * M2) * (pitot * (1.0 - gamma + 2.0 * gamma * M2) / (gamma + 1.0) - 1.0))
 
 
 def sharp_leading_edges(vertices, faces, flow_dir, min_turn_deg=120.0):
@@ -128,9 +130,12 @@ def pressure_bleed(M_inf, alpha_rad, sweep_rad, x_over_R):
 
 
 def le_heat_flux(rho_inf, V_inf, radius, sweep_rad):
-    """Stagnation-line heat flux (W/m^2) per edge (Tauber-Sutton, swept)."""
-    from gvwd.heating.fay_riddell import swept_LE_heat_flux
-
+    """Stagnation-line heat flux (W/m^2) per edge: Tauber-Sutton
+    q = 1.83e-4 sqrt(rho_inf / R) V_inf^3.15, times sqrt(cos Lambda) [3]."""
     r = np.broadcast_to(np.asarray(radius, float), np.shape(sweep_rad))
-    return np.array([swept_LE_heat_flux(rho_inf, V_inf, ri, si) if ri > 0 else np.inf
-                     for ri, si in zip(r, np.asarray(sweep_rad, float))])
+    s = np.asarray(sweep_rad, float)
+    q = np.full(r.shape, np.inf)
+    blunt = r > 0
+    q[blunt] = (1.83e-4 * np.sqrt(rho_inf / r[blunt]) * V_inf ** 3.15
+                * np.sqrt(np.maximum(np.cos(s[blunt]), 0.0)))
+    return q

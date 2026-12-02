@@ -20,7 +20,6 @@ No Qt here: the builders run in worker processes and in the tests.
 from __future__ import annotations
 
 import copy
-import math
 import os
 import shutil
 import tempfile
@@ -68,7 +67,7 @@ class DesignVariable:
 @dataclass
 class OptimizationCase:
     method: str                      # key of BUILDERS
-    title: str                       # the tab's name, e.g. "PSWR-1 Waverider"
+    title: str                       # the tab's name, e.g. "Planar Waverider"
     fixed: dict                      # the tab's parameter dict
     variables: List[DesignVariable]
     mach: float                      # design Mach number
@@ -116,7 +115,7 @@ def set_param(d: dict, name: str, value) -> None:
 
 @dataclass
 class Geometry:
-    mesh: object        # gvwd.geometry.mesh.Mesh, closed, analysis frame, metres
+    mesh: object        # geometry_export.Mesh, closed, analysis frame, metres
     length: float       # reference length for C_m
 
 
@@ -136,73 +135,6 @@ def build(method: str, params: dict) -> Geometry:
     except KeyError:
         raise ValueError(f"no optimization builder for method {method!r}") from None
     return fn(params)
-
-
-def _length(mesh) -> float:
-    return float(np.ptp(np.asarray(mesh.vertices)[:, 0]))
-
-
-@builder("ltoc")
-def _build_ltoc(p: dict) -> Geometry:
-    from ltoc.design import LTOCDesign
-
-    if p.get("source") == "oc_import":
-        raise ValueError("an imported OC design is optimized in the OC Waverider tab")
-    res = LTOCDesign.from_dict(p).build()
-    if res.refusals:
-        k, status, _ = res.refusals[0]
-        raise ValueError(f"{len(res.refusals)} stream surfaces refused (station {k}: {status})")
-    wr = res.waverider
-    return Geometry(wr.mesh(full_span=True), float(wr.length))
-
-
-GVWD_MODES = ("engineering_flat", "engineering_shallow_v", "caret", "flat_delta", "multi_wedge")
-
-
-def gvwd_config(p: dict):
-    """The GVWD geometry config dataclass for parameter dict ``p`` (its fields plus ``mode``)."""
-    from dataclasses import fields as _fields
-
-    from gvwd.io import config as C
-
-    classes = {c().mode: c for c in (C.EngineeringFlatConfig, C.EngineeringShallowVConfig,
-                                     C.CaretConfig, C.FlatDeltaConfig, C.MultiWedgeConfig)}
-    cls = classes[p["mode"]]
-    names = {f.name for f in _fields(cls)}
-    return cls(**{k: v for k, v in p.items() if k in names})
-
-
-@builder("gvwd")
-def _build_gvwd(p: dict) -> Geometry:
-    import warnings
-
-    from geometry_export import span_frame_to_gui
-    from gvwd.io.config import FinsConfig, GVWDRunConfig, build_geometry
-
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", RuntimeWarning)
-        geom = build_geometry(GVWDRunConfig(geometry=gvwd_config(p), fins=FinsConfig(n_fins=0)))
-    mesh = span_frame_to_gui(geom.mesh)          # GVWD works in x, y span, z up
-    return Geometry(mesh, _length(mesh))
-
-
-@builder("pswr")
-def _build_pswr(p: dict) -> Geometry:
-    from geometry_export import streams_to_mesh
-    from pswr.geometry.variable_wedge import VariableWedgeWaverider, to_gui_frame
-
-    wr = VariableWedgeWaverider(
-        M_inf=float(p["M_inf"]),
-        beta_knots=tuple(math.radians(float(p[k])) for k in ("beta0_deg", "beta1_deg", "beta2_deg")),
-        Lambda=math.radians(float(p["lambda_deg"])),
-        body_length=float(p["length_m"]),
-        flat_fraction=float(p["flat_fraction"]),
-        n_span=int(p["n_span"]),
-        n_chord=int(p["n_chord"]),
-    )
-    upper = [to_gui_frame(s) for s in wr.upper_surface]
-    lower = [to_gui_frame(s) for s in wr.lower_surface_streams]
-    return Geometry(streams_to_mesh(upper, lower, kind="pswr1_waverider"), float(wr.body_length))
 
 
 @builder("planar")
@@ -250,155 +182,6 @@ def _build_shadow(p: dict) -> Geometry:
     mesh = streams_to_mesh(list(np.asarray(wr.upper_surface)), list(np.asarray(wr.lower_surface)),
                            kind="cone_derived_waverider")
     return Geometry(mesh, float(wr.length))
-
-
-def _oc_family_mesh(wr, kind: str) -> Geometry:
-    """Half model with station 0 on the symmetry plane, mirrored."""
-    from geometry_export import streams_to_mesh
-
-    mesh = streams_to_mesh(wr.upper_surface_streams, wr.lower_surface_streams,
-                           full_span=True, kind=kind)
-    return Geometry(mesh, _length(mesh))
-
-
-@builder("hybrid")
-def _build_hybrid(p: dict) -> Geometry:
-    from waverider_generator.hybrid_generator import GOCWaverider
-
-    extra = {}
-    if p.get("per_plane_beta"):
-        extra["use_per_plane_beta"] = True
-    if p.get("independent_profiles"):
-        extra["h0_nose"] = float(p["h0_nose"])
-        extra["h1_nose"] = float(p["h1_nose"])
-    wr = GOCWaverider(
-        M_inf=float(p["mach"]), beta_OC=float(p["beta_oc"]),
-        beta_CD=float(p.get("beta_cd", p["beta_oc"])),
-        height=float(p["height"]), width=float(p["width"]),
-        dp=[float(p[k]) for k in ("x1", "x2", "x3", "x4")],
-        h0=float(p["alpha_root"]), h1=float(p["alpha_tip"]),
-        x_t=float(p.get("x_t", 0.5)), dx_t=float(p.get("dx_t", 0.3)),
-        n_planes=int(p["n_planes"]), n_streamwise=int(p["n_streamwise"]),
-        blend_exp=float(p["blend_exp"]),
-        dome_height=float(p.get("dome_height", 0.0)), dome_taper=float(p.get("dome_taper", 2.0)),
-        **extra)
-    return _oc_family_mesh(wr, "hybrid_waverider")
-
-
-def _fillet_dl(ma_max: float, beta: float, radius_mm: float) -> float:
-    """Length added so a leading-edge fillet of ``radius_mm`` keeps the
-    nominal length (as the VMN/VMOF tabs do)."""
-    if radius_mm <= 0.01:
-        return 0.0
-    from waverider_generator.flowfield import cone_angle
-
-    theta_min = cone_angle(ma_max, beta, 1.4)
-    return radius_mm / 1000.0 * (1.0 / math.sin(math.radians(theta_min)) - 1.0)
-
-
-def _direction(p: dict) -> str:
-    d = p.get("direction", 0)
-    if isinstance(d, str):
-        return "increasing" if d.lower().startswith("inc") else "decreasing"
-    return "decreasing" if int(d) == 0 else "increasing"
-
-
-@builder("vmn")
-def _build_vmn(p: dict) -> Geometry:
-    from waverider_generator.vmn_generator import VMNWaverider
-
-    length = float(p["length"]) + _fillet_dl(float(p["ma_max"]), float(p["beta"]),
-                                              float(p.get("blunt_radius_mm", 0.0)))
-    wr = VMNWaverider(Ma_min=float(p["ma_min"]), Ma_max=float(p["ma_max"]),
-                      beta_deg=float(p["beta"]), L0=1.0, S=float(p["s"]), A0=float(p["a0"]),
-                      length=length, direction=_direction(p),
-                      n_points=int(p["n_points"]), n_streamwise=int(p["n_streamwise"]))
-    return _oc_family_mesh(wr, "vmn_waverider")
-
-
-@builder("vmof")
-def _build_vmof(p: dict) -> Geometry:
-    from waverider_generator.vmof_generator import VMOFWaverider
-
-    height, width = float(p["height"]), float(p["width"])
-    dp = [float(p[k]) for k in ("x1", "x2", "x3", "x4")]
-    dl = _fillet_dl(float(p["ma_max"]), float(p["beta"]), float(p.get("blunt_radius_mm", 0.0)))
-    if dl > 0.0:                      # the OC length scales with the height: scale the body
-        from waverider_generator.generator import waverider as _OCW
-
-        L_nom = _OCW(float(p["ma_max"]), float(p["beta"]), height, width, dp,
-                     n_upper_surface=20, n_shockwave=20, n_planes=5, n_streamwise=5).length
-        height *= (L_nom + dl) / L_nom
-        width *= (L_nom + dl) / L_nom
-    wr = VMOFWaverider(M_inf_min=float(p["ma_min"]), M_inf_max=float(p["ma_max"]),
-                       beta_deg=float(p["beta"]), height=height, width=width, dp=dp,
-                       direction=_direction(p), n_planes=int(p["n_points"]),
-                       n_streamwise=int(p["n_streamwise"]))
-    return _oc_family_mesh(wr, "vmof_waverider")
-
-
-def vmplo_waverider(p: dict):
-    """The VMPLO waverider for the VMPLO tab's parameter dict."""
-    from waverider_generator.vmplo.bspline import BSpline1D
-    from waverider_generator.vmplo.geometry import VMPLOWaverider
-    from waverider_generator.vmplo.osculating import OsculatingAssembly
-
-    L, H, W = float(p["length"]), float(p["height"]), float(p["width"])
-
-    def dist(kind, center, tip, n_knots):
-        if int(kind) == 0:
-            return BSpline1D.constant(center, 0.0, W, n_internal_knots=n_knots)
-        if int(kind) == 1:
-            return BSpline1D.linear(center, tip, 0.0, W, n_internal_knots=n_knots)
-        return BSpline1D.quadratic_liu(center, tip, 0.0, W, n_internal_knots=n_knots)
-
-    Ma_sp = dist(p["ma_dist"], float(p["ma_center"]), float(p["ma_tip"]), max(int(p["ma_ncp"]) - 4, 1))
-    n_sp = dist(min(int(p["n_dist"]), 1), float(p["n_center"]), float(p["n_tip"]), 4)
-    icc_sp = dist(p["icc_dist"], float(p["icc_center"]) * H, float(p["icc_tip"]) * H,
-                  max(int(p["icc_ncp"]) - 4, 1))
-    assembly = OsculatingAssembly(Ma_spline=Ma_sp, n_spline=n_sp, ICC_spline=icc_sp,
-                                  US_spline=None, beta_design=float(p["beta"]),
-                                  L=L, W=W, H=H, x_LE=float(p["x_LE"]))
-    return VMPLOWaverider(assembly, n_planes=int(p["n_planes"]),
-                          n_streamwise=int(p["n_streamwise"]))
-
-
-@builder("vmplo")
-def _build_vmplo(p: dict) -> Geometry:
-    return _oc_family_mesh(vmplo_waverider(p), "vmplo_waverider")
-
-
-@builder("mfof")
-def _build_mfof(p: dict) -> Geometry:
-    """MFOF waverider: ``params`` (the Liu 2019 parameter dict), ``n_z``,
-    ``n_x``, ``flowfield`` (cone, wedge or power-law) and ``power_law_n``."""
-    from geometry_export import grid_to_streams, streams_to_mesh
-    from mfof.cone_flowfield import ConeFlowfield
-    from mfof.geometry import build_mfof_waverider
-    from mfof.power_law_flowfield import PowerLawFlowfield
-    from mfof.wedge_flowfield import WedgeFlowfield
-
-    params = dict(p["params"])
-    params["z5"] = float(params["W"]) / 2.0          # follows the width, as in the tab
-    beta, gamma = float(params["beta_deg"]), float(params.get("gamma", 1.4))
-    kind = p.get("flowfield", "cone")
-    if kind == "wedge":
-        def factory(z, Ma_z):
-            return WedgeFlowfield(Ma_z, beta, gamma)
-    elif kind == "power-law":
-        n_pl, L_w = float(p.get("power_law_n", 1.0)), float(params["L_w"])
-
-        def factory(z, Ma_z):
-            return PowerLawFlowfield(Ma_z, beta, n=n_pl, L=L_w, gamma=gamma)
-    else:
-        def factory(z, Ma_z):
-            return ConeFlowfield(Ma_z, beta, gamma)
-    wr = build_mfof_waverider(params, factory, n_z=int(p["n_z"]), n_x=int(p["n_x"]))
-    S = wr.surfaces
-    mesh = streams_to_mesh(grid_to_streams(S.X_upper, S.Y_upper, S.Z_upper),
-                           grid_to_streams(S.X_lower, S.Y_lower, S.Z_lower),
-                           full_span=True, kind="mfof_waverider")
-    return Geometry(mesh, float(params["L_w"]))
 
 
 # ---------------------------------------------------------------------------

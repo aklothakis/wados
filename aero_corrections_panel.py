@@ -1,8 +1,7 @@
 """Controls for the base-pressure, skin-friction and blunt-LE corrections (aero_corrections).
 
 The Aero Analysis and Optimization tabs show the same group; ``corrections()``
-gives the ``AeroCorrections`` to pass on. The GVWD tab, which has its own
-friction settings, uses ``base_pressure_combo`` alone.
+gives the ``AeroCorrections`` to pass on.
 """
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QCheckBox, QComboBox, QDoubleSpinBox, QGridLayout, QGroupBox, QLabel
